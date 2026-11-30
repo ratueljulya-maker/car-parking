@@ -1,167 +1,238 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="id">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b1020">
-  <meta name="description" content="A responsive, browser-based YOLO26 inference starter template powered by ONNX Runtime Web.">
-  <title>YOLO26 Studio — Browser Inference</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./style.css">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1020'/%3E%3Cpath d='M13 18h38v28H13z' fill='none' stroke='%237ee7c2' stroke-width='4'/%3E%3Cpath d='M22 28h20M22 36h12' stroke='%237ee7c2' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
-  <script type="importmap">
-    {
-      "imports": {
-        "@ultralytics/yolo": "https://esm.sh/@ultralytics/yolo"
-      }
-    }
-  </script>
-  <script type="module" src="./app.js"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ParkVision AI — Smart Car Parking Detection</title>
+  <link rel="preconnect" href="https://googleapis.com" />
+  <link rel="preconnect" href="https://gstatic.com" crossorigin />
+  <link href="https://googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app-shell">
+    <!-- TOPBAR -->
     <header class="topbar">
-      <a class="brand" href="./" aria-label="YOLO26 Studio home">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" fill="none"><path d="M5 9.5h22v16H5z" stroke="currentColor" stroke-width="2"/><path d="M10 14h12M10 19h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M11 5.5h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        </span>
-        <span class="brand-copy"><strong>YOLO26 <span>STUDIO</span></strong><small>IN-BROWSER INFERENCE TEMPLATE</small></span>
+      <a href="#" class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="4" />
+            <path d="M9 17V7h4a3 3 0 0 1 0 6H9" />
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <strong>PARK<span>VISION</span> AI</strong>
+          <small>SMART PARKING & VEHICLE DETECTION</small>
+        </div>
       </a>
+
       <div class="topbar-right">
-        <span class="runtime-chip"><span class="pulse-dot"></span> CLIENT-SIDE RUNTIME</span>
-        <a class="text-link" href="https://docs.ultralytics.com/models/yolo26/" target="_blank" rel="noreferrer">YOLO26 docs <span aria-hidden="true">↗</span></a>
+        <div class="runtime-chip">
+          <span class="pulse-dot"></span>
+          <span>EDGE VISION RUNTIME</span>
+        </div>
+        <a href="https://ultralytics.com" target="_blank" rel="noopener noreferrer" class="text-link">
+          Model Docs <span>↗</span>
+        </a>
       </div>
     </header>
 
-    <main>
-      <section class="intro-row">
+    <!-- HERO / INTRO -->
+    <section class="intro-row">
+      <div>
+        <p class="eyebrow">SMART MOBILITY / PARKING MONITOR</p>
+        <h1>Monitor <span>Car Parking</span> in Real-Time.</h1>
+        <p class="intro-copy">
+          Sistem pemantauan lahan parkir cerdas berbasis visi komputer langsung di browser. Deteksi kendaraan terparkir, slot kosong, dan kepadatan area tanpa server eksternal.
+        </p>
+      </div>
+
+      <div class="intro-meta">
+        <span class="meta-label">DETECTION ENGINE</span>
+        <strong>YOLOv8 / YOLO26 Parking</strong>
+        <span class="meta-sub">ONNX · WebGPU / WASM</span>
+      </div>
+    </section>
+
+    <!-- SYSTEM STATUS -->
+    <section class="status-strip" aria-live="polite">
+      <div class="status-main">
+        <span id="status-indicator" class="status-indicator"></span>
         <div>
-          <p class="eyebrow">COMPUTER VISION / PLAYGROUND</p>
-          <h1>Car<span>Parking</span></h1>
-          <p class="intro-copy">A lightweight, responsive workspace for testing YOLO26 models directly in your browser. No inference server required.</p>
+          <span class="status-caption">PARKING SYSTEM STATUS</span>
+          <strong id="status-text">Menunggu inisialisasi model deteksi parkir...</strong>
         </div>
-        <div class="intro-meta">
-          <span class="meta-label">MODEL FAMILY</span>
-          <strong>Ultralytics YOLO26</strong>
-          <span class="meta-sub">ONNX · WebGPU / WASM</span>
-        </div>
-      </section>
+      </div>
+      <div class="status-right">
+        <span id="model-badge" class="status-pill">MODEL BELUM DIMUAT</span>
+        <span id="device-badge" class="status-pill subtle">DEVICE —</span>
+      </div>
+    </section>
 
-      <section class="status-strip" aria-live="polite">
-        <div class="status-main">
-          <span class="status-indicator" id="status-indicator"></span>
-          <div><span class="status-caption">SYSTEM STATUS</span><strong id="status-text">Waiting for model initialization</strong></div>
-        </div>
-        <div class="status-right">
-          <span class="status-pill" id="model-state">MODEL NOT LOADED</span>
-          <span class="status-pill subtle" id="device-state">DEVICE —</span>
-        </div>
-      </section>
-
-      <section class="workspace-grid">
-        <div class="main-column">
-          <section class="panel viewer-panel">
-            <div class="panel-heading viewer-heading">
-              <div><p class="eyebrow">01 / LIVE WORKSPACE</p><h2>Inference preview</h2></div>
-              <div class="viewer-tools">
-                <span class="live-tag" id="preview-mode"><span></span> STANDBY</span>
-                <button class="icon-button" id="clear-preview" type="button" title="Clear preview" aria-label="Clear preview">
-                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </button>
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace-grid">
+      <!-- LEFT COLUMN: CAMERA / CCTV FEED -->
+      <div class="main-column">
+        <section class="panel viewer-panel">
+          <div class="panel-heading viewer-heading">
+            <div>
+              <p class="eyebrow">01 / LIVE PARKING FEED</p>
+              <h2>Kamera Area Parkir</h2>
+            </div>
+            <div class="viewer-tools">
+              <div id="live-tag" class="live-tag">
+                <span></span>
+                <b id="live-tag-text">STANDBY</b>
               </div>
+              <button id="fullscreen-btn" type="button" class="icon-button" title="Layar Penuh">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+                </svg>
+              </button>
             </div>
+          </div>
 
-            <div class="preview-stage" id="preview-stage">
-              <video id="webcam" playsinline muted aria-label="Live camera preview"></video>
-              <img id="image-preview" alt="Selected image preview">
-              <canvas id="overlay" aria-hidden="true"></canvas>
-              <div class="empty-state" id="empty-state">
-                <div class="empty-icon" aria-hidden="true">
-                  <svg viewBox="0 0 48 48" fill="none"><rect x="6" y="10" width="36" height="28" rx="5" stroke="currentColor" stroke-width="1.8"/><circle cx="24" cy="24" r="7" stroke="currentColor" stroke-width="1.8"/><path d="m14 10 3-4h14l3 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-                </div>
-                <strong>Preview is ready when you are</strong>
-                <span>Load a model, then start your camera or choose an image.</span>
+          <div id="preview-stage" class="preview-stage">
+            <span class="preview-corner top-left"></span>
+            <span class="preview-corner top-right"></span>
+            <span class="preview-corner bottom-left"></span>
+            <span class="preview-corner bottom-right"></span>
+
+            <video id="webcam" autoplay playsinline muted></video>
+            <img id="image-preview" alt="Pratinjau area parkir" />
+            <canvas id="overlay"></canvas>
+
+            <div id="empty-state" class="empty-state">
+              <div class="empty-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2" />
+                  <circle cx="7" cy="17" r="2" />
+                  <path d="M9 17h6" />
+                  <circle cx="17" cy="17" r="2" />
+                </svg>
               </div>
-              <div class="preview-corner top-left"></div><div class="preview-corner top-right"></div>
-              <div class="preview-corner bottom-left"></div><div class="preview-corner bottom-right"></div>
+              <strong>Kamera CCTV Siap Dipantau</strong>
+              <span>Muat model deteksi parkir terlebih dahulu, lalu aktifkan kamera atau unggah foto area parkir.</span>
             </div>
+          </div>
 
-            <div class="preview-footer">
-              <div class="preview-hint"><span class="hint-dot"></span><span id="preview-hint-text">Your media stays in this browser session.</span></div>
-              <div class="preview-actions">
-                <button class="button button-secondary" id="stop-camera" type="button" disabled>
-                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="5" y="5" width="10" height="10" rx="2" fill="currentColor"/></svg> Stop camera
-                </button>
-                <button class="button button-primary" id="start-camera" type="button" disabled>
-                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 6.5a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 14 6.5v7a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 3 13.5v-7ZM14 8.5l3.2-2a.5.5 0 0 1 .8.42v6.16a.5.5 0 0 1-.8.42l-3.2-2v-3Z" fill="currentColor"/></svg> Start camera
-                </button>
-              </div>
+          <div class="preview-footer">
+            <div class="preview-hint">
+              <span class="hint-dot"></span>
+              <span>Feed video diproses secara lokal untuk menjaga privasi kendaraan.</span>
             </div>
-          </section>
+            <div class="preview-actions">
+              <button id="stop-camera" type="button" class="button button-secondary" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="6" y="6" width="12" height="12" rx="2" />
+                </svg>
+                Hentikan
+              </button>
+              <button id="start-camera" type="button" class="button button-primary" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polygon points="5 3 19 12 5 21 5 3" />
+                </svg>
+                Mulai Kamera
+              </button>
+            </div>
+          </div>
+        </section>
 
-          <section class="metrics-grid" aria-label="Inference metrics">
-            <article class="metric-card"><span class="metric-label">DETECTIONS</span><strong id="detection-count">—</strong><span class="metric-foot">Objects in current frame</span></article>
-            <article class="metric-card"><span class="metric-label">INFERENCE</span><strong><span id="inference-time">—</span><small> ms</small></strong><span class="metric-foot">Model execution time</span></article>
-            <article class="metric-card"><span class="metric-label">FRAME RATE</span><strong><span id="fps-value">—</span><small> FPS</small></strong><span class="metric-foot">Approximate live throughput</span></article>
-          </section>
-        </div>
+        <!-- METRICS -->
+        <section class="metrics-grid">
+          <div class="metric-card">
+            <span class="metric-label">KENDARAAN / SLOT</span>
+            <strong id="metric-detections">—</strong>
+            <span class="metric-foot">Objek terdeteksi di area</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">WAKTU PROSES</span>
+            <strong id="metric-inference">— <small>ms</small></strong>
+            <span class="metric-foot">Kecepatan analisis frame</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">FRAME RATE</span>
+            <strong id="metric-fps">— <small>FPS</small></strong>
+            <span class="metric-foot">Performa pemantauan live</span>
+          </div>
+        </section>
+      </div>
 
-        <aside class="side-column">
-          <section class="panel control-panel">
-            <div class="panel-heading"><div><p class="eyebrow">02 / CONFIGURATION</p><h2>Model setup</h2></div><span class="step-number">01</span></div>
-            <div class="field-group">
-              <label for="model-path">Default model path</label>
-              <div class="path-field"><span class="path-prefix">./</span><input id="model-path" type="text" value="models/yolo26n.onnx" spellcheck="false" autocomplete="off"></div>
-              <p class="field-note">Place your ONNX file in the <code>models/</code> folder, or select a local file below. <a class="inline-link" href="https://huggingface.co/prithivMLmods/YOLO26-ONNX/resolve/main/yolo26n/yolo26n.onnx" target="_blank" rel="noreferrer">Get YOLO26n ONNX ↗</a></p>
+      <!-- RIGHT COLUMN: SETTINGS & PARKING LOG -->
+      <aside class="side-column">
+        <section class="panel control-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">02 / KONFIGURASI MODEL</p>
+              <h2>Model Deteksi Parkir</h2>
             </div>
-            <div class="field-group">
-              <label for="model-file">Use a different model <span class="optional-label">OPTIONAL</span></label>
-              <label class="file-drop" for="model-file">
-                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <span><strong id="model-file-label">Choose an ONNX file</strong><small>Local file · .onnx</small></span>
-                <input id="model-file" type="file" accept=".onnx,application/onnx">
-              </label>
-            </div>
-            <button class="button button-primary button-full" id="load-model" type="button">
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3v14M3 10h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg> Load model
-            </button>
-            <div class="divider"></div>
-            <div class="panel-heading compact-heading"><div><p class="eyebrow">03 / INFERENCE SETTINGS</p><h2>Threshold</h2></div><span class="step-number">02</span></div>
-            <div class="field-group threshold-group">
-              <div class="range-label"><label for="confidence">Confidence threshold</label><output id="confidence-value" for="confidence">0.25</output></div>
-              <input id="confidence" class="range-input" type="range" min="0.05" max="0.95" step="0.05" value="0.25">
-              <div class="range-ends"><span>More detections</span><span>Higher certainty</span></div>
-            </div>
-            <div class="field-group">
-              <label for="camera-facing">Camera source</label>
-              <select id="camera-facing" class="select-field"><option value="environment">Back camera (mobile)</option><option value="user">Front camera</option></select>
-            </div>
-            <div class="divider"></div>
-            <div class="panel-heading compact-heading"><div><p class="eyebrow">04 / IMAGE TEST</p><h2>Test an image</h2></div><span class="step-number">03</span></div>
-            <p class="field-note image-note">Run a single image through the currently loaded model and inspect its predictions.</p>
-            <input id="image-file" type="file" accept="image/*" hidden>
-            <button class="button button-secondary button-full" id="choose-image" type="button" disabled>
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="2" stroke="currentColor" stroke-width="1.5"/><circle cx="7" cy="8" r="1.5" stroke="currentColor" stroke-width="1.5"/><path d="m4 15 4-4 2.5 2.5L13 11l3 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg> Choose image
-            </button>
-          </section>
+            <span class="step-number">01</span>
+          </div>
 
-          <section class="panel detections-panel">
-            <div class="panel-heading"><div><p class="eyebrow">05 / OUTPUT</p><h2>Detections</h2></div><span class="count-badge" id="detection-badge">0</span></div>
-            <div id="detection-list" class="detection-list" aria-live="polite">
-              <div class="list-empty"><span class="list-empty-icon">⌁</span><span>Predictions will appear here.</span></div>
+          <div class="field-group">
+            <label for="model-path">Path model default</label>
+            <div class="path-field">
+              <span class="path-prefix">./</span>
+              <input id="model-path" type="text" value="models/parking_yolo.onnx" />
             </div>
-          </section>
-        </aside>
-      </section>
-    </main>
+            <p class="field-note">
+              Simpan file ONNX di folder <code>models/</code> atau pilih file model dari perangkat Anda.
+            </p>
+          </div>
 
-    <footer class="footer">
-      <span>YOLO26 STUDIO <span class="footer-separator">/</span> OPEN TEMPLATE</span>
-      <span>Inference runs locally in your browser. Model and runtime assets are loaded as needed.</span>
-    </footer>
-  </div>
-  <noscript>This application requires JavaScript modules to run YOLO26 inference.</noscript>
-</body>
-</html>
+          <div class="field-group">
+            <label for="model-file">
+              Unggah model kustom <span class="optional-label">OPSIONAL</span>
+            </label>
+            <label class="file-drop" for="model-file">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <span>
+                <strong id="model-file-name">Pilih file model ONNX</strong>
+                <small>Format lokal · .onnx</small>
+              </span>
+              <input id="model-file" type="file" accept=".onnx" />
+            </label>
+          </div>
+
+          <button id="load-model" type="button" class="button button-primary button-full">
+            Muat Model Parkir
+          </button>
+
+          <div class="divider"></div>
+
+          <div class="panel-heading compact-heading">
+            <div>
+              <p class="eyebrow">03 / PENGATURAN SENSOR</p>
+              <h2>Akurasi & Kamera</h2>
+            </div>
+            <span class="step-number">02</span>
+          </div>
+
+          <div class="field-group threshold-group">
+            <div class="range-label">
+              <label for="threshold">Batas keyakinan (Confidence)</label>
+              <output id="threshold-value" for="threshold">0.35</output>
+            </div>
+            <input id="threshold" class="range-input" type="range" min="0.05" max="0.95" step="0.05" value="0.35" />
+            <div class="range-ends">
+              <span>Sensitif (Banyak deteksi)</span>
+              <span>Ketat (Akurasi tinggi)</span>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="camera-select">Sumber kamera CCTV</label>
+            <select id="camera-select" class="select-field">
+              <option value="environment">Kamera Belakang (Area Parkir)</option>
+              <option value="user">Kamera Depan</option>
+            </select>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="panel-heading compact-heading">
+            <div>
