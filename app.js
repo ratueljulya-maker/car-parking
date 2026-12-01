@@ -5,7 +5,7 @@ const CONFIG = Object.freeze({
   defaultConfidence: 0.35,
   // Kelas yang dihitung sebagai mobil terparkir. Kelas lain (mis. "empty") diabaikan.
   vehiclePattern: /car|truck|bus|van|vehicle|occupied|mobil/i,
-  annotation: { lineWidth: 3, font: "600 14px Manrope, sans-serif", labels: true, keypoints: false },
+  annotation: { lineWidth: 3, font: "600 14px Inter, sans-serif", labels: true, keypoints: false },
 });
 
 const $ = (selector) => document.querySelector(selector);
@@ -19,8 +19,8 @@ const el = {
   cameraSelect: $("#camera-select"), chooseImage: $("#choose-image"), imageFile: $("#image-file"),
   clearPreview: $("#clear-preview"), fullscreen: $("#fullscreen-btn"),
   threshold: $("#threshold"), thresholdValue: $("#threshold-value"), capacity: $("#capacity"),
-  mDetections: $("#metric-detections"), mFree: $("#metric-free"), mInference: $("#metric-inference"), mFps: $("#metric-fps"),
-  occText: $("#occupancy-text"), occFill: $("#occupancy-fill"),
+  mDetections: $("#metric-detections"), sTotal: $("#stat-total"), sFilled: $("#stat-filled"), sFree: $("#stat-free"), sPercent: $("#stat-percent"), stageBadge: $("#stage-badge"), resultStatus: $("#result-status"), mInference: $("#metric-inference"), mFps: $("#metric-fps"),
+  occFill: $("#occupancy-fill"),
   badge: $("#detection-badge"), list: $("#detection-list"),
 };
 
@@ -73,20 +73,45 @@ function isVehicle(box) {
   return !box.name || CONFIG.vehiclePattern.test(box.name);
 }
 
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// Angka berubah halus dari nilai lama ke nilai baru.
+function setNum(node, value, suffix = "") {
+  if (value === null || !Number.isFinite(value)) { node.textContent = "-"; node._v = null; return; }
+  const from = Number.isFinite(node._v) ? node._v : value;
+  node._v = value;
+  if (reduceMotion || from === value) { node.textContent = value + suffix; return; }
+  const start = performance.now();
+  cancelAnimationFrame(node._raf);
+  const tick = (now) => {
+    const t = Math.min((now - start) / 350, 1);
+    node.textContent = Math.round(from + (value - from) * (1 - (1 - t) ** 3)) + suffix;
+    if (t < 1) node._raf = requestAnimationFrame(tick);
+  };
+  node._raf = requestAnimationFrame(tick);
+}
+
+function renderTotals() {
+  const capacity = getCapacity();
+  setNum(el.sTotal, capacity || null);
+}
+
 function renderOccupancy(vehicles) {
   const capacity = getCapacity();
-  if (!capacity) {
-    el.mFree.textContent = "-";
-    el.occText.textContent = `${vehicles} mobil`;
-    el.occFill.style.width = "0";
-    return;
-  }
-  const ratio = Math.min(vehicles / capacity, 1);
-  el.mFree.textContent = String(Math.max(capacity - vehicles, 0));
-  el.occText.textContent = `${vehicles} dari ${capacity} slot terisi`;
+  const ratio = capacity ? Math.min(vehicles / capacity, 1) : 0;
+  const free = capacity ? Math.max(capacity - vehicles, 0) : null;
+  setNum(el.sFilled, vehicles);
+  setNum(el.sFree, free);
+  setNum(el.sPercent, capacity ? Math.round(ratio * 100) : null, "%");
   el.occFill.style.width = `${(ratio * 100).toFixed(0)}%`;
   el.occFill.classList.toggle("is-warn", ratio >= 0.8 && ratio < 1);
   el.occFill.classList.toggle("is-full", ratio >= 1);
+
+  const level = !capacity ? "" : ratio >= 1 ? "full" : ratio >= 0.8 ? "warn" : "ok";
+  el.resultStatus.className = `result-status ${level}`;
+  el.resultStatus.textContent = !capacity ? "Atur kapasitas" : level === "full" ? "Parkir penuh" : level === "warn" ? "Hampir penuh" : "Slot tersedia";
+  el.stageBadge.hidden = !capacity;
+  el.stageBadge.textContent = capacity ? `Terisi ${vehicles} · Kosong ${free}` : "";
 }
 
 function emptyMessage(text) {
@@ -98,10 +123,13 @@ function emptyMessage(text) {
 
 function clearDetections(message = "Hasil deteksi akan muncul di sini.") {
   el.mDetections.textContent = "-";
-  el.mFree.textContent = "-";
   el.mInference.textContent = "-";
   el.mFps.textContent = "-";
-  el.occText.textContent = "-";
+  el.sFilled.textContent = el.sFree.textContent = el.sPercent.textContent = "-";
+  el.sFilled._v = el.sFree._v = el.sPercent._v = null;
+  el.stageBadge.hidden = true;
+  el.resultStatus.className = "result-status";
+  el.resultStatus.textContent = "Menunggu";
   el.occFill.style.width = "0";
   el.occFill.classList.remove("is-warn", "is-full");
   el.badge.textContent = "0";
@@ -170,6 +198,7 @@ async function loadModel() {
   if (state.loading) return;
   state.loading = true;
   el.loadModel.disabled = true;
+  el.loadModel.classList.add("is-loading");
   el.loadModel.textContent = "Memuat model...";
   el.modelBadge.textContent = "Memuat model";
   setStatus("Memuat model dan menyiapkan mesin deteksi...", "loading");
@@ -198,6 +227,7 @@ async function loadModel() {
   } finally {
     state.loading = false;
     el.loadModel.disabled = false;
+    el.loadModel.classList.remove("is-loading");
   }
 }
 
@@ -364,6 +394,7 @@ function clearPreview() {
   setLive("Siaga");
   el.hint.textContent = state.model ? "Model siap. Nyalakan kamera atau unggah foto." : "Gambar diproses di browser ini saja.";
   clearDetections();
+renderTotals();
   setStatus(state.model ? "Model siap. Menunggu masukan." : "Model belum dimuat. Muat model untuk mulai.", state.model ? "ready" : "idle");
 }
 
@@ -399,6 +430,7 @@ el.threshold.addEventListener("input", () => {
   el.thresholdValue.value = el.thresholdValue.textContent = Number(el.threshold.value).toFixed(2);
 });
 el.capacity.addEventListener("input", () => {
+  renderTotals();
   if (el.mDetections.textContent !== "-") renderOccupancy(Number(el.mDetections.textContent) || 0);
 });
 el.cameraSelect.addEventListener("change", () => { if (state.running) startCamera(); });
@@ -418,3 +450,4 @@ window.addEventListener("pagehide", () => { stopCamera(); releaseImage(); });
 el.threshold.value = String(CONFIG.defaultConfidence);
 el.thresholdValue.value = el.thresholdValue.textContent = CONFIG.defaultConfidence.toFixed(2);
 clearDetections();
+renderTotals();
