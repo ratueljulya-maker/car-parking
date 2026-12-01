@@ -1,453 +1,184 @@
-import { YOLO, annotate } from "@ultralytics/yolo";
-
-const CONFIG = Object.freeze({
-  defaultModelPath: "models/parking_yolo.onnx",
-  defaultConfidence: 0.35,
-  // Kelas yang dihitung sebagai mobil terparkir. Kelas lain (mis. "empty") diabaikan.
-  vehiclePattern: /car|truck|bus|van|vehicle|occupied|mobil/i,
-  annotation: { lineWidth: 3, font: "600 14px Inter, sans-serif", labels: true, keypoints: false },
-});
-
-const $ = (selector) => document.querySelector(selector);
-const el = {
-  video: $("#webcam"), image: $("#image-preview"), canvas: $("#overlay"), stage: $("#preview-stage"),
-  emptyState: $("#empty-state"), statusIndicator: $("#status-indicator"), statusText: $("#status-text"),
-  modelBadge: $("#model-badge"), deviceBadge: $("#device-badge"),
-  liveTag: $("#live-tag"), liveTagText: $("#live-tag-text"), hint: $("#preview-hint-text"),
-  modelPath: $("#model-path"), modelFile: $("#model-file"), modelFileName: $("#model-file-name"),
-  loadModel: $("#load-model"), startCamera: $("#start-camera"), stopCamera: $("#stop-camera"),
-  cameraSelect: $("#camera-select"), chooseImage: $("#choose-image"), imageFile: $("#image-file"),
-  clearPreview: $("#clear-preview"), fullscreen: $("#fullscreen-btn"),
-  threshold: $("#threshold"), thresholdValue: $("#threshold-value"), capacity: $("#capacity"),
-  mDetections: $("#metric-detections"), sTotal: $("#stat-total"), sFilled: $("#stat-filled"), sFree: $("#stat-free"), sPercent: $("#stat-percent"), stageBadge: $("#stage-badge"), resultStatus: $("#result-status"), mInference: $("#metric-inference"), mFps: $("#metric-fps"),
-  occFill: $("#occupancy-fill"),
-  badge: $("#detection-badge"), list: $("#detection-list"),
-};
-
-const state = { model: null, stream: null, running: false, session: 0, frame: 0, imageUrl: null, source: null, lastFrameAt: 0, fps: 0, loading: false };
-
-/* ---------- UI helpers ---------- */
-
-function setStatus(message, type = "idle") {
-  el.statusText.textContent = message;
-  el.statusIndicator.className = "status-indicator";
-  if (type === "ready" || type === "running") el.statusIndicator.classList.add("is-ready");
-  if (type === "loading") el.statusIndicator.classList.add("is-loading");
-  if (type === "error") el.statusIndicator.classList.add("is-error");
+:root {
+  --emerald: #10B981; --emerald-deep: #047857; --sky: #38BDF8; --sky-deep: #0369a1; --navy: #0F172A;
+  --ink: #0F172A; --muted: #55657a; --muted-2: #8493a6; --line: #e1e9f0; --line-strong: #c9d6e2;
+  --bg: #f4faf9; --surface: #fff; --danger: #e11d48; --amber: #d97706;
+  --shadow: 0 1px 2px rgba(15,23,42,.05), 0 10px 30px rgba(15,23,42,.07);
+  --shadow-lg: 0 2px 4px rgba(15,23,42,.06), 0 18px 40px rgba(15,23,42,.12);
 }
+* { box-sizing: border-box; }
+html { min-width: 320px; scroll-behavior: smooth; scroll-padding-top: 90px; }
+body { margin: 0; color: var(--ink); font: 400 14px/1.65 "Inter", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  background: radial-gradient(900px 500px at 90% -10%, rgba(56,189,248,.16), transparent 60%), radial-gradient(800px 500px at -10% 10%, rgba(16,185,129,.14), transparent 60%), var(--bg); }
+button, input, select { font: inherit; color: inherit; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--sky-deep); outline-offset: 2px; }
+button:disabled { cursor: not-allowed; opacity: .45; }
+a { color: inherit; text-decoration: none; }
+h1, h2, h3, .brand strong, .num, .button { font-family: "Poppins", "Inter", sans-serif; }
+.ic { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.num { font-variant-numeric: tabular-nums; }
 
-function setLive(label, live = false) {
-  el.liveTagText.textContent = label;
-  el.liveTag.classList.toggle("is-live", live);
+/* Navbar */
+.navbar { position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,.85); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+.nav-inner { width: min(1360px, 100%); margin: 0 auto; padding: 0 32px; height: 70px; display: flex; align-items: center; gap: 28px; }
+.brand { display: inline-flex; align-items: center; gap: 11px; }
+.logo { width: 42px; height: 42px; filter: drop-shadow(0 4px 8px rgba(16,185,129,.35)); }
+.brand span { display: flex; flex-direction: column; line-height: 1.2; }
+.brand strong { font-size: 17px; font-weight: 800; letter-spacing: .02em; }
+.brand small { color: var(--muted); font-size: 11px; }
+.nav-links { display: flex; gap: 4px; margin-left: auto; }
+.nav-links a { padding: 8px 14px; color: var(--muted); font-weight: 500; border-radius: 999px; transition: background .2s, color .2s; }
+.nav-links a:hover { color: var(--emerald-deep); background: #e7f8f1; }
+.online-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; color: var(--emerald-deep); background: #e7f8f1; border: 1px solid #b6ebd5; border-radius: 999px; font: 700 11px "Poppins", sans-serif; letter-spacing: .06em; }
+.online-chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 0 0 rgba(16,185,129,.6); animation: ping 2s infinite; }
+
+.app-shell { width: min(1360px, 100%); margin: 0 auto; padding: 0 32px 28px; }
+
+/* Hero */
+.hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 40px; align-items: center; padding: 48px 0 32px; }
+.tag { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; color: var(--sky-deep); background: #e0f3fd; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.tag .ic { width: 14px; height: 14px; }
+h1 { margin: 16px 0 8px; font-size: clamp(34px, 5vw, 56px); line-height: 1.08; font-weight: 800; letter-spacing: -.035em; }
+h1 em { font-style: normal; background: linear-gradient(90deg, var(--emerald), var(--sky)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lead { margin: 0 0 10px; font: 600 18px/1.4 "Poppins", sans-serif; color: var(--navy); }
+.hero-copy p { max-width: 56ch; margin: 0 0 8px; color: var(--muted); }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.hero-art { width: 100%; height: auto; border-radius: 22px; box-shadow: var(--shadow-lg); }
+
+/* Stats */
+.stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 20px; }
+.stat-card { display: flex; align-items: center; gap: 14px; padding: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); transition: transform .2s, box-shadow .2s; }
+.stat-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg); }
+.stat-card > div { flex: 1; min-width: 0; }
+.stat-icon { width: 48px; height: 48px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 14px; color: var(--c); background: color-mix(in srgb, var(--c) 12%, white); }
+.stat-icon .ic { width: 24px; height: 24px; }
+.c-navy { --c: #0F172A; } .c-sky { --c: #0284c7; } .c-green { --c: #059669; } .c-amber { --c: #d97706; }
+.stat-label { display: block; color: var(--muted); font-size: 12px; font-weight: 500; }
+.stat-card strong { display: block; font-size: 30px; line-height: 1.2; font-weight: 700; letter-spacing: -.03em; }
+.occupancy-bar { height: 7px; margin-top: 6px; overflow: hidden; background: #fdf0dc; border-radius: 999px; }
+.occupancy-bar span { display: block; width: 0; height: 100%; background: var(--emerald); border-radius: 999px; transition: width .4s ease, background .3s; }
+.occupancy-bar span.is-warn { background: #f59e0b; } .occupancy-bar span.is-full { background: var(--danger); }
+
+/* Status */
+.status-strip { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--line-strong); border-radius: 14px; }
+.status-strip:has(.is-ready) { border-left-color: var(--emerald); } .status-strip:has(.is-loading) { border-left-color: #f59e0b; } .status-strip:has(.is-error) { border-left-color: var(--danger); }
+.status-indicator { width: 9px; height: 9px; flex: 0 0 auto; border-radius: 50%; background: var(--muted-2); }
+.status-indicator.is-ready { background: var(--emerald); } .status-indicator.is-loading { background: #f59e0b; animation: pulse .9s infinite; } .status-indicator.is-error { background: var(--danger); }
+.status-strip strong { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; }
+.pills { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.pill { padding: 3px 10px; color: var(--emerald-deep); background: #e7f8f1; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.pill.muted { color: var(--muted); background: #eef2f6; }
+
+/* Workspace */
+.workspace-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, .9fr); gap: 20px; align-items: start; }
+.main-column, .side-column { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.panel { min-width: 0; padding: 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); }
+h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+h2 .ic { color: var(--emerald); }
+.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.viewer-tools { display: flex; align-items: center; gap: 12px; }
+.live-tag { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; color: var(--muted); background: #eef2f6; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.live-tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted-2); }
+.live-tag.is-live { color: #be123c; background: #ffe4ea; } .live-tag.is-live i { background: var(--danger); animation: pulse 1.2s infinite; }
+.icon-button { width: 36px; height: 36px; display: grid; place-items: center; color: var(--muted); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; cursor: pointer; transition: all .2s; }
+.icon-button:hover { color: var(--emerald-deep); border-color: var(--emerald); background: #e7f8f1; }
+
+.preview-stage { position: relative; width: 100%; min-height: 260px; max-height: 70vh; aspect-ratio: 4 / 3; display: grid; place-items: center; overflow: hidden; background: linear-gradient(135deg, #eaf7f2, #e6f3fb); border: 3px solid transparent; border-radius: 16px; background-clip: padding-box; isolation: isolate; box-shadow: 0 0 0 2px #b9e8d6, 0 12px 30px rgba(16,185,129,.12); }
+.preview-stage:fullscreen { max-height: none; border-radius: 0; background: #0b1220; }
+#webcam, #image-preview { position: absolute; inset: 0; width: 100%; height: 100%; display: none; object-fit: contain; }
+#webcam.is-visible, #image-preview.is-visible { display: block; }
+#overlay { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; display: none; pointer-events: none; }
+#overlay.is-visible { display: block; }
+.stage-badge { position: absolute; z-index: 3; top: 12px; left: 12px; padding: 6px 12px; color: #fff; background: rgba(15,23,42,.82); border-radius: 999px; font: 600 12px "Poppins", sans-serif; backdrop-filter: blur(6px); }
+.empty-state { max-width: 300px; padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.empty-state strong { font: 600 15px "Poppins", sans-serif; } .empty-state > span:last-child { color: var(--muted); font-size: 13px; }
+.empty-icon { width: 64px; height: 64px; display: grid; place-items: center; margin-bottom: 6px; color: #fff; background: linear-gradient(135deg, var(--emerald), var(--sky)); border-radius: 20px; box-shadow: 0 10px 24px rgba(16,185,129,.3); }
+.empty-icon .ic { width: 32px; height: 32px; }
+.preview-footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding-top: 16px; }
+.preview-hint { flex: 1 1 200px; margin: 0; color: var(--muted); font-size: 12px; }
+.preview-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.button { min-height: 42px; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; font-size: 13px; font-weight: 600; cursor: pointer; transition: transform .15s, box-shadow .2s, background .2s, border-color .2s; }
+.button:not(:disabled):hover { transform: translateY(-2px); }
+.button:not(:disabled):active { transform: translateY(0); }
+.button-primary { color: #fff; background: linear-gradient(135deg, var(--emerald), #0ea5a0 60%, var(--sky)); border: 0; box-shadow: 0 6px 16px rgba(16,185,129,.3); }
+.button-primary:not(:disabled):hover { box-shadow: 0 10px 22px rgba(16,185,129,.4); }
+.button-secondary { background: var(--surface); border: 1px solid var(--line-strong); }
+.button-secondary:not(:disabled):hover { background: #f1fbf7; border-color: var(--emerald); }
+.button-full { width: 100%; }
+.button.is-loading::before { content: ""; width: 16px; height: 16px; border: 2.5px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
+
+/* Results */
+.metrics-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.metric { padding: 14px 16px; background: #f6faf9; border: 1px solid var(--line); border-radius: 14px; }
+.metric-label { display: block; color: var(--muted); font-size: 12px; }
+.metric strong { display: block; font-size: 24px; font-weight: 700; letter-spacing: -.03em; }
+.metric small { margin-left: 3px; color: var(--muted-2); font-size: 12px; font-weight: 500; }
+.result-status { padding: 4px 12px; color: var(--muted); background: #eef2f6; border-radius: 999px; font-size: 12px; font-weight: 600; transition: all .3s; }
+.result-status.ok { color: var(--emerald-deep); background: #dcf7ec; } .result-status.warn { color: #b45309; background: #fef0d4; } .result-status.full { color: #be123c; background: #ffe4ea; }
+.list-head { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 4px; font: 600 13px "Poppins", sans-serif; }
+.count-badge { min-width: 28px; height: 26px; padding: 0 8px; display: inline-grid; place-items: center; color: var(--sky-deep); background: #e0f3fd; border-radius: 8px; font-size: 12px; font-weight: 600; }
+.detection-list { max-height: 300px; overflow-y: auto; }
+.list-empty { min-height: 80px; display: grid; place-items: center; padding: 12px; color: var(--muted); font-size: 13px; text-align: center; }
+.detection-item { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-top: 1px solid var(--line); }
+.detection-swatch { width: 12px; height: 12px; flex: 0 0 auto; border-radius: 4px; background: var(--swatch, var(--emerald)); }
+.detection-info { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.detection-name { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.detection-meta { color: var(--muted-2); font-size: 11px; }
+.detection-score { color: var(--emerald-deep); font: 600 13px "Poppins", sans-serif; }
+
+/* Controls */
+.field-group { margin-top: 16px; }
+.field-group > label, .range-label label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+.field-note { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.field-note code { padding: 1px 5px; background: #eef2f6; border-radius: 4px; font-size: 12px; }
+.path-field, .text-field { width: 100%; min-height: 42px; padding: 0 12px; display: flex; align-items: center; background: #f8fbfc; border: 1px solid var(--line-strong); border-radius: 11px; transition: border-color .2s, box-shadow .2s; }
+.path-field:focus-within, .text-field:focus { border-color: var(--emerald); box-shadow: 0 0 0 3px rgba(16,185,129,.15); outline: 0; }
+.path-prefix { color: var(--emerald-deep); font-weight: 600; }
+.path-field input { width: 100%; min-width: 0; padding-left: 2px; background: transparent; border: 0; outline: 0; }
+.file-drop { position: relative; min-height: 62px; padding: 10px 12px; display: flex; align-items: center; gap: 12px; background: #f8fbfc; border: 1.5px dashed var(--line-strong); border-radius: 12px; cursor: pointer; transition: all .2s; }
+.file-drop:hover { border-color: var(--emerald); background: #eefaf5; }
+.file-drop > .ic { width: 22px; height: 22px; color: var(--emerald); }
+.file-drop span { min-width: 0; display: flex; flex-direction: column; }
+.file-drop strong { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; } .file-drop small { color: var(--muted); font-size: 12px; }
+.file-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#load-model { margin-top: 16px; }
+.divider { height: 1px; margin: 22px 0 18px; background: var(--line); }
+.range-label { display: flex; align-items: center; justify-content: space-between; }
+.range-label output { color: var(--emerald-deep); font: 600 13px "Poppins", sans-serif; }
+.range-input { width: 100%; margin: 10px 0 6px; accent-color: var(--emerald); cursor: pointer; }
+.range-ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
+
+/* About */
+.about { margin-top: 36px; padding: 28px; background: var(--navy); color: #fff; border-radius: 22px; }
+.about h2 { font-size: 20px; color: #fff; }
+.about-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.about article { padding: 18px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); border-radius: 14px; }
+.about h3 { margin: 0 0 6px; font-size: 15px; color: #6ee7b7; }
+.about p { margin: 0; color: #cbd5e1; font-size: 13px; }
+.footer { padding: 22px 2px 0; color: var(--muted); font-size: 12px; text-align: center; }
+
+@keyframes pulse { 50% { opacity: .4; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes ping { 70% { box-shadow: 0 0 0 8px rgba(16,185,129,0); } 100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); } }
+@media (max-width: 1050px) {
+  .workspace-grid, .hero { grid-template-columns: 1fr; }
+  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero-art { max-width: 520px; }
 }
-
-function showSource(type) {
-  state.source = type;
-  el.video.classList.toggle("is-visible", type === "camera");
-  el.image.classList.toggle("is-visible", type === "image");
-  el.canvas.classList.toggle("is-visible", type !== null);
-  el.emptyState.hidden = type !== null;
-  if (type === null) {
-    el.canvas.width = 0;
-    el.canvas.height = 0;
-    el.stage.style.aspectRatio = "4 / 3";
-  }
+@media (max-width: 760px) {
+  .nav-inner { padding: 0 16px; gap: 12px; flex-wrap: wrap; height: auto; padding-block: 10px; }
+  .nav-links { order: 3; width: 100%; margin: 0; overflow-x: auto; }
+  .nav-links a { white-space: nowrap; }
+  .online-chip { margin-left: auto; }
+  .about-grid { grid-template-columns: 1fr; }
 }
-
-function setStageAspect(w, h) {
-  if (w > 0 && h > 0) el.stage.style.aspectRatio = `${w} / ${h}`;
+@media (max-width: 600px) {
+  .app-shell { padding: 0 16px 24px; }
+  .hero { padding-top: 28px; }
+  .panel { padding: 16px; }
+  .stats-grid { gap: 10px; } .stat-card { padding: 14px; } .stat-icon { width: 40px; height: 40px; } .stat-card strong { font-size: 24px; }
+  .status-strip { flex-wrap: wrap; } .pills { margin-left: 0; }
+  .metrics-grid { grid-template-columns: 1fr 1fr; }
+  .preview-actions { width: 100%; } .preview-actions .button { flex: 1 1 calc(50% - 8px); padding: 0 10px; }
 }
-
-function getCapacity() {
-  const n = Math.floor(Number(el.capacity.value));
-  return Number.isFinite(n) && n > 0 ? n : 0;
-}
-
-function colorFor(box) {
-  if (typeof box.color === "string" && box.color) return box.color;
-  const hue = (((box.cls ?? 0) * 67) + 150) % 360;
-  return `hsl(${hue} 62% 42%)`;
-}
-
-function isVehicle(box) {
-  return !box.name || CONFIG.vehiclePattern.test(box.name);
-}
-
-const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-// Angka berubah halus dari nilai lama ke nilai baru.
-function setNum(node, value, suffix = "") {
-  if (value === null || !Number.isFinite(value)) { node.textContent = "-"; node._v = null; return; }
-  const from = Number.isFinite(node._v) ? node._v : value;
-  node._v = value;
-  if (reduceMotion || from === value) { node.textContent = value + suffix; return; }
-  const start = performance.now();
-  cancelAnimationFrame(node._raf);
-  const tick = (now) => {
-    const t = Math.min((now - start) / 350, 1);
-    node.textContent = Math.round(from + (value - from) * (1 - (1 - t) ** 3)) + suffix;
-    if (t < 1) node._raf = requestAnimationFrame(tick);
-  };
-  node._raf = requestAnimationFrame(tick);
-}
-
-function renderTotals() {
-  const capacity = getCapacity();
-  setNum(el.sTotal, capacity || null);
-}
-
-function renderOccupancy(vehicles) {
-  const capacity = getCapacity();
-  const ratio = capacity ? Math.min(vehicles / capacity, 1) : 0;
-  const free = capacity ? Math.max(capacity - vehicles, 0) : null;
-  setNum(el.sFilled, vehicles);
-  setNum(el.sFree, free);
-  setNum(el.sPercent, capacity ? Math.round(ratio * 100) : null, "%");
-  el.occFill.style.width = `${(ratio * 100).toFixed(0)}%`;
-  el.occFill.classList.toggle("is-warn", ratio >= 0.8 && ratio < 1);
-  el.occFill.classList.toggle("is-full", ratio >= 1);
-
-  const level = !capacity ? "" : ratio >= 1 ? "full" : ratio >= 0.8 ? "warn" : "ok";
-  el.resultStatus.className = `result-status ${level}`;
-  el.resultStatus.textContent = !capacity ? "Atur kapasitas" : level === "full" ? "Parkir penuh" : level === "warn" ? "Hampir penuh" : "Slot tersedia";
-  el.stageBadge.hidden = !capacity;
-  el.stageBadge.textContent = capacity ? `Terisi ${vehicles} · Kosong ${free}` : "";
-}
-
-function emptyMessage(text) {
-  const div = document.createElement("div");
-  div.className = "list-empty";
-  div.textContent = text;
-  return div;
-}
-
-function clearDetections(message = "Hasil deteksi akan muncul di sini.") {
-  el.mDetections.textContent = "-";
-  el.mInference.textContent = "-";
-  el.mFps.textContent = "-";
-  el.sFilled.textContent = el.sFree.textContent = el.sPercent.textContent = "-";
-  el.sFilled._v = el.sFree._v = el.sPercent._v = null;
-  el.stageBadge.hidden = true;
-  el.resultStatus.className = "result-status";
-  el.resultStatus.textContent = "Menunggu";
-  el.occFill.style.width = "0";
-  el.occFill.classList.remove("is-warn", "is-full");
-  el.badge.textContent = "0";
-  el.list.replaceChildren(emptyMessage(message));
-  state.fps = 0;
-  state.lastFrameAt = 0;
-}
-
-function updateDetections(results, frameTime = null) {
-  const boxes = Array.isArray(results?.boxes) ? results.boxes : [];
-  const vehicles = boxes.filter(isVehicle).length;
-
-  el.mDetections.textContent = String(vehicles);
-  el.badge.textContent = String(boxes.length);
-  renderOccupancy(vehicles);
-
-  const inference = results?.speed?.inference;
-  el.mInference.textContent = Number.isFinite(inference) ? inference.toFixed(1) : "-";
-
-  if (frameTime !== null) {
-    if (state.lastFrameAt > 0 && frameTime > state.lastFrameAt) {
-      const instant = 1000 / (frameTime - state.lastFrameAt);
-      state.fps = state.fps ? state.fps * 0.8 + instant * 0.2 : instant; // rata-rata halus
-      el.mFps.textContent = state.fps.toFixed(1);
-    }
-    state.lastFrameAt = frameTime;
-  }
-
-  if (!boxes.length) {
-    el.list.replaceChildren(emptyMessage("Tidak ada objek di atas batas keyakinan saat ini."));
-    return;
-  }
-
-  const rows = [...boxes].sort((a, b) => (b.conf ?? 0) - (a.conf ?? 0)).map((box) => {
-    const row = document.createElement("div");
-    row.className = "detection-item";
-    row.setAttribute("role", "listitem");
-
-    const swatch = document.createElement("span");
-    swatch.className = "detection-swatch";
-    swatch.style.setProperty("--swatch", colorFor(box));
-
-    const info = document.createElement("div");
-    info.className = "detection-info";
-    const name = document.createElement("span");
-    name.className = "detection-name";
-    name.textContent = box.name || `Kelas ${box.cls ?? "?"}`;
-    const meta = document.createElement("span");
-    meta.className = "detection-meta";
-    meta.textContent = `kelas ${box.cls ?? "-"}${box.id !== undefined ? ` · id ${box.id}` : ""}`;
-    info.append(name, meta);
-
-    const score = document.createElement("span");
-    score.className = "detection-score";
-    score.textContent = Number.isFinite(box.conf) ? `${(box.conf * 100).toFixed(1)}%` : "-";
-
-    row.append(swatch, info, score);
-    return row;
-  });
-  el.list.replaceChildren(...rows);
-}
-
-/* ---------- Model ---------- */
-
-async function loadModel() {
-  if (state.loading) return;
-  state.loading = true;
-  el.loadModel.disabled = true;
-  el.loadModel.classList.add("is-loading");
-  el.loadModel.textContent = "Memuat model...";
-  el.modelBadge.textContent = "Memuat model";
-  setStatus("Memuat model dan menyiapkan mesin deteksi...", "loading");
-
-  try {
-    const file = el.modelFile.files?.[0];
-    const typed = el.modelPath.value.trim() || CONFIG.defaultModelPath;
-    const source = file || new URL(typed.replace(/^\.\//, ""), document.baseURI).href;
-
-    // device "auto": pakai WebGPU bila ada, kalau tidak jatuh ke WASM/CPU.
-    const model = await YOLO.load(source, { device: "auto" });
-    state.model = model;
-
-    el.modelBadge.textContent = "Model siap";
-    el.deviceBadge.textContent = `Perangkat: ${String(model.device || "auto")}`;
-    el.startCamera.disabled = !!state.stream;
-    el.chooseImage.disabled = false;
-    el.loadModel.textContent = "Muat ulang model";
-    el.hint.textContent = "Model siap. Nyalakan kamera atau unggah foto.";
-    setStatus("Model siap. Nyalakan kamera atau uji dengan foto.", "ready");
-  } catch (error) {
-    console.error("Gagal memuat model:", error);
-    el.modelBadge.textContent = "Model gagal dimuat";
-    el.loadModel.textContent = "Coba muat lagi";
-    setStatus(`Model gagal dimuat. Periksa lokasi dan format file .onnx. ${error?.message || ""}`.trim(), "error");
-  } finally {
-    state.loading = false;
-    el.loadModel.disabled = false;
-    el.loadModel.classList.remove("is-loading");
-  }
-}
-
-/* ---------- Kamera ---------- */
-
-function cameraErrorMessage(error) {
-  switch (error?.name) {
-    case "NotAllowedError": return "Izin kamera ditolak. Izinkan akses kamera di browser, atau unggah foto.";
-    case "NotFoundError": return "Kamera tidak ditemukan di perangkat ini. Coba unggah foto.";
-    case "NotReadableError": return "Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu lalu coba lagi.";
-    case "OverconstrainedError": return "Kamera yang dipilih tidak tersedia. Pilih kamera lain.";
-    case "SecurityError": return "Kamera diblokir. Buka halaman lewat HTTPS atau localhost.";
-    default: return `Kamera tidak bisa dinyalakan: ${error?.message || "kesalahan tidak diketahui"}`;
-  }
-}
-
-// Membersihkan seluruh sumber daya kamera: loop frame, track, dan elemen video.
-function stopCamera({ keepPreview = false } = {}) {
-  state.running = false;
-  state.session += 1; // membatalkan loop atau permintaan kamera yang masih berjalan
-  if (state.frame) cancelAnimationFrame(state.frame);
-  state.frame = 0;
-
-  if (state.stream) {
-    for (const track of state.stream.getTracks()) {
-      track.onended = null;
-      track.stop();
-    }
-    state.stream = null;
-  }
-  el.video.pause();
-  el.video.srcObject = null;
-  el.stopCamera.disabled = true;
-  el.startCamera.disabled = !state.model;
-
-  if (!keepPreview && state.source === "camera") {
-    showSource(null);
-    setLive("Siaga");
-  }
-}
-
-async function startCamera() {
-  if (!state.model) return setStatus("Muat model dulu sebelum menyalakan kamera.", "error");
-  if (!navigator.mediaDevices?.getUserMedia) {
-    return setStatus("Kamera tidak tersedia. Buka lewat HTTPS atau localhost, atau unggah foto.", "error");
-  }
-
-  stopCamera({ keepPreview: true });
-  releaseImage();
-  const session = state.session;
-
-  try {
-    setStatus("Meminta izin kamera...", "loading");
-    el.startCamera.disabled = true;
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { facingMode: { ideal: el.cameraSelect.value }, width: { ideal: 1280 }, height: { ideal: 720 } },
-    });
-
-    // Pengguna sempat menghentikan atau mengganti sumber selagi menunggu izin.
-    if (session !== state.session) {
-      for (const track of stream.getTracks()) track.stop();
-      return;
-    }
-
-    state.stream = stream;
-    stream.getVideoTracks()[0]?.addEventListener("ended", () => {
-      if (state.stream !== stream) return;
-      stopCamera();
-      setStatus("Kamera terputus. Sambungkan lagi lalu tekan Mulai kamera.", "error");
-    });
-
-    el.video.srcObject = stream;
-    await el.video.play();
-    if (session !== state.session) return;
-
-    setStageAspect(el.video.videoWidth, el.video.videoHeight);
-    showSource("camera");
-    state.running = true;
-    el.stopCamera.disabled = false;
-    el.hint.textContent = "Frame diproses di browser ini, tidak dikirim ke server.";
-    setLive("Langsung", true);
-    setStatus("Kamera aktif. Mendeteksi mobil...", "running");
-    clearDetections("Menunggu hasil deteksi pertama...");
-    cameraLoop(session);
-  } catch (error) {
-    console.error("Kamera gagal dinyalakan:", error);
-    stopCamera({ keepPreview: true });
-    setLive("Kamera error");
-    setStatus(cameraErrorMessage(error), "error");
-  }
-}
-
-async function cameraLoop(session) {
-  if (!state.running || session !== state.session || !state.model) return;
-
-  try {
-    if (el.video.readyState >= 2) {
-      const results = await state.model.predict(el.video, { conf: Number(el.threshold.value) });
-      if (!state.running || session !== state.session) return; // dihentikan saat inferensi
-      await annotate(el.canvas, el.video, results, CONFIG.annotation);
-      updateDetections(results, performance.now());
-    }
-  } catch (error) {
-    console.error("Inferensi frame gagal:", error);
-    stopCamera();
-    setStatus(`Deteksi berhenti: ${error?.message || "kesalahan tidak diketahui"}`, "error");
-    return;
-  }
-
-  if (state.running && session === state.session) state.frame = requestAnimationFrame(() => cameraLoop(session));
-}
-
-/* ---------- Foto ---------- */
-
-function releaseImage() {
-  if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
-  state.imageUrl = null;
-}
-
-function analyzeImage(file) {
-  if (!file || !state.model) return;
-  if (!file.type.startsWith("image/")) return setStatus("File harus berupa gambar (JPG, PNG, atau WebP).", "error");
-
-  stopCamera({ keepPreview: true });
-  releaseImage();
-  const url = URL.createObjectURL(file);
-  state.imageUrl = url;
-  const session = ++state.session;
-
-  clearDetections("Menganalisis foto...");
-  setStatus("Memuat foto...", "loading");
-  setLive("Uji foto");
-  el.hint.textContent = `Foto lokal: ${file.name}`;
-
-  const image = new Image();
-  image.decoding = "async";
-  image.onload = async () => {
-    if (session !== state.session) return;
-    try {
-      el.image.src = url;
-      setStageAspect(image.naturalWidth, image.naturalHeight);
-      showSource("image");
-      const results = await state.model.predict(image, { conf: Number(el.threshold.value) });
-      if (session !== state.session) return;
-      await annotate(el.canvas, image, results, CONFIG.annotation);
-      updateDetections(results);
-      setStatus("Analisis foto selesai.", "ready");
-    } catch (error) {
-      console.error("Analisis foto gagal:", error);
-      setStatus(`Analisis foto gagal: ${error?.message || "kesalahan tidak diketahui"}`, "error");
-      clearDetections("Analisis foto gagal.");
-    }
-  };
-  image.onerror = () => setStatus("Foto tidak bisa dibaca browser. Coba file lain.", "error");
-  image.src = url;
-}
-
-function clearPreview() {
-  stopCamera({ keepPreview: true });
-  releaseImage();
-  el.image.removeAttribute("src");
-  showSource(null);
-  setLive("Siaga");
-  el.hint.textContent = state.model ? "Model siap. Nyalakan kamera atau unggah foto." : "Gambar diproses di browser ini saja.";
-  clearDetections();
-renderTotals();
-  setStatus(state.model ? "Model siap. Menunggu masukan." : "Model belum dimuat. Muat model untuk mulai.", state.model ? "ready" : "idle");
-}
-
-async function toggleFullscreen() {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await el.stage.requestFullscreen();
-  } catch (error) {
-    setStatus("Layar penuh tidak didukung di browser ini.", "error");
-  }
-}
-
-/* ---------- Event ---------- */
-
-el.loadModel.addEventListener("click", loadModel);
-el.startCamera.addEventListener("click", startCamera);
-el.stopCamera.addEventListener("click", () => {
-  stopCamera();
-  setStatus("Kamera dihentikan. Model tetap siap.", "ready");
-  el.hint.textContent = "Kamera mati. Model siap untuk masukan berikutnya.";
-});
-el.clearPreview.addEventListener("click", clearPreview);
-el.chooseImage.addEventListener("click", () => el.imageFile.click());
-el.imageFile.addEventListener("change", (e) => {
-  const file = e.target.files?.[0];
-  if (file) analyzeImage(file);
-  e.target.value = "";
-});
-el.modelFile.addEventListener("change", (e) => {
-  el.modelFileName.textContent = e.target.files?.[0]?.name || "Pilih file .onnx";
-});
-el.threshold.addEventListener("input", () => {
-  el.thresholdValue.value = el.thresholdValue.textContent = Number(el.threshold.value).toFixed(2);
-});
-el.capacity.addEventListener("input", () => {
-  renderTotals();
-  if (el.mDetections.textContent !== "-") renderOccupancy(Number(el.mDetections.textContent) || 0);
-});
-el.cameraSelect.addEventListener("change", () => { if (state.running) startCamera(); });
-el.fullscreen.addEventListener("click", toggleFullscreen);
-
-// Matikan kamera saat tab disembunyikan atau halaman ditutup agar lampu kamera tidak menyala terus.
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden && state.running) {
-    stopCamera();
-    setStatus("Kamera dihentikan karena tab disembunyikan. Tekan Mulai kamera untuk lanjut.", "ready");
-  }
-});
-window.addEventListener("pagehide", () => { stopCamera(); releaseImage(); });
-
-/* ---------- Awal ---------- */
-
-el.threshold.value = String(CONFIG.defaultConfidence);
-el.thresholdValue.value = el.thresholdValue.textContent = CONFIG.defaultConfidence.toFixed(2);
-clearDetections();
-renderTotals();
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
