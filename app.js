@@ -1,405 +1,420 @@
 import { YOLO, annotate } from "@ultralytics/yolo";
 
-/**
- * YOLO26 browser inference template
- * ---------------------------------
- * Keep the default model in ./models/ so the app works from a GitHub Pages
- * project site (including repositories served below /<repository-name>/).
- */
 const CONFIG = Object.freeze({
-  defaultModelPath: "models/yolo26n.onnx",
-  defaultConfidence: 0.25,
-  annotation: {
-    lineWidth: 3,
-    font: "600 14px Manrope, sans-serif",
-    labels: true,
-    keypoints: true,
-  },
+  defaultModelPath: "models/parking_yolo.onnx",
+  defaultConfidence: 0.35,
+  // Kelas yang dihitung sebagai mobil terparkir. Kelas lain (mis. "empty") diabaikan.
+  vehiclePattern: /car|truck|bus|van|vehicle|occupied|mobil/i,
+  annotation: { lineWidth: 3, font: "600 14px Manrope, sans-serif", labels: true, keypoints: false },
 });
 
-const elements = {
-  video: document.querySelector("#webcam"),
-  image: document.querySelector("#image-preview"),
-  canvas: document.querySelector("#overlay"),
-  stage: document.querySelector("#preview-stage"),
-  emptyState: document.querySelector("#empty-state"),
-  statusIndicator: document.querySelector("#status-indicator"),
-  statusText: document.querySelector("#status-text"),
-  modelState: document.querySelector("#model-state"),
-  deviceState: document.querySelector("#device-state"),
-  previewMode: document.querySelector("#preview-mode"),
-  previewHint: document.querySelector("#preview-hint-text"),
-  modelPath: document.querySelector("#model-path"),
-  modelFile: document.querySelector("#model-file"),
-  modelFileLabel: document.querySelector("#model-file-label"),
-  loadModel: document.querySelector("#load-model"),
-  startCamera: document.querySelector("#start-camera"),
-  stopCamera: document.querySelector("#stop-camera"),
-  cameraFacing: document.querySelector("#camera-facing"),
-  chooseImage: document.querySelector("#choose-image"),
-  imageFile: document.querySelector("#image-file"),
-  clearPreview: document.querySelector("#clear-preview"),
-  confidence: document.querySelector("#confidence"),
-  confidenceValue: document.querySelector("#confidence-value"),
-  detectionCount: document.querySelector("#detection-count"),
-  detectionBadge: document.querySelector("#detection-badge"),
-  inferenceTime: document.querySelector("#inference-time"),
-  fpsValue: document.querySelector("#fps-value"),
-  detectionList: document.querySelector("#detection-list"),
+const $ = (selector) => document.querySelector(selector);
+const el = {
+  video: $("#webcam"), image: $("#image-preview"), canvas: $("#overlay"), stage: $("#preview-stage"),
+  emptyState: $("#empty-state"), statusIndicator: $("#status-indicator"), statusText: $("#status-text"),
+  modelBadge: $("#model-badge"), deviceBadge: $("#device-badge"),
+  liveTag: $("#live-tag"), liveTagText: $("#live-tag-text"), hint: $("#preview-hint-text"),
+  modelPath: $("#model-path"), modelFile: $("#model-file"), modelFileName: $("#model-file-name"),
+  loadModel: $("#load-model"), startCamera: $("#start-camera"), stopCamera: $("#stop-camera"),
+  cameraSelect: $("#camera-select"), chooseImage: $("#choose-image"), imageFile: $("#image-file"),
+  clearPreview: $("#clear-preview"), fullscreen: $("#fullscreen-btn"),
+  threshold: $("#threshold"), thresholdValue: $("#threshold-value"), capacity: $("#capacity"),
+  mDetections: $("#metric-detections"), mFree: $("#metric-free"), mInference: $("#metric-inference"), mFps: $("#metric-fps"),
+  occText: $("#occupancy-text"), occFill: $("#occupancy-fill"),
+  badge: $("#detection-badge"), list: $("#detection-list"),
 };
 
-const state = {
-  model: null,
-  stream: null,
-  running: false,
-  frameRequest: 0,
-  imageUrl: null,
-  activeSource: null,
-  lastFrameAt: 0,
-  isLoading: false,
-};
+const state = { model: null, stream: null, running: false, session: 0, frame: 0, imageUrl: null, source: null, lastFrameAt: 0, fps: 0, loading: false };
+
+/* ---------- UI helpers ---------- */
 
 function setStatus(message, type = "idle") {
-  elements.statusText.textContent = message;
-  elements.statusIndicator.className = "status-indicator";
-  if (type === "ready" || type === "running") elements.statusIndicator.classList.add("is-ready");
-  if (type === "loading") elements.statusIndicator.classList.add("is-loading");
-  if (type === "error") elements.statusIndicator.classList.add("is-error");
+  el.statusText.textContent = message;
+  el.statusIndicator.className = "status-indicator";
+  if (type === "ready" || type === "running") el.statusIndicator.classList.add("is-ready");
+  if (type === "loading") el.statusIndicator.classList.add("is-loading");
+  if (type === "error") el.statusIndicator.classList.add("is-error");
 }
 
-function setPreviewMode(label, live = false) {
-  elements.previewMode.innerHTML = "";
-  const dot = document.createElement("span");
-  elements.previewMode.append(dot, document.createTextNode(` ${label}`));
-  elements.previewMode.classList.toggle("is-live", live);
+function setLive(label, live = false) {
+  el.liveTagText.textContent = label;
+  el.liveTag.classList.toggle("is-live", live);
 }
 
-function setStageAspect(width, height) {
-  if (width > 0 && height > 0) {
-    elements.stage.style.aspectRatio = `${width} / ${height}`;
+function showSource(type) {
+  state.source = type;
+  el.video.classList.toggle("is-visible", type === "camera");
+  el.image.classList.toggle("is-visible", type === "image");
+  el.canvas.classList.toggle("is-visible", type !== null);
+  el.emptyState.hidden = type !== null;
+  if (type === null) {
+    el.canvas.width = 0;
+    el.canvas.height = 0;
+    el.stage.style.aspectRatio = "4 / 3";
   }
 }
 
-function showSource(sourceType) {
-  state.activeSource = sourceType;
-  elements.video.classList.toggle("is-visible", sourceType === "camera");
-  elements.image.classList.toggle("is-visible", sourceType === "image");
-  elements.canvas.classList.toggle("is-visible", sourceType !== null);
-  elements.emptyState.hidden = sourceType !== null;
-  if (sourceType === null) {
-    elements.canvas.width = 0;
-    elements.canvas.height = 0;
-    elements.stage.style.aspectRatio = "4 / 3";
-  }
+function setStageAspect(w, h) {
+  if (w > 0 && h > 0) el.stage.style.aspectRatio = `${w} / ${h}`;
 }
 
-function clearDetections(message = "Predictions will appear here.") {
-  elements.detectionCount.textContent = "—";
-  elements.detectionBadge.textContent = "0";
-  elements.inferenceTime.textContent = "—";
-  elements.fpsValue.textContent = "—";
-  elements.detectionList.replaceChildren();
+function getCapacity() {
+  const n = Math.floor(Number(el.capacity.value));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
 
-  const empty = document.createElement("div");
-  empty.className = "list-empty";
-  const icon = document.createElement("span");
-  icon.className = "list-empty-icon";
-  icon.textContent = "⌁";
-  const text = document.createElement("span");
-  text.textContent = message;
-  empty.append(icon, text);
-  elements.detectionList.append(empty);
+function colorFor(box) {
+  if (typeof box.color === "string" && box.color) return box.color;
+  const hue = (((box.cls ?? 0) * 67) + 150) % 360;
+  return `hsl(${hue} 62% 42%)`;
+}
+
+function isVehicle(box) {
+  return !box.name || CONFIG.vehiclePattern.test(box.name);
+}
+
+function renderOccupancy(vehicles) {
+  const capacity = getCapacity();
+  if (!capacity) {
+    el.mFree.textContent = "-";
+    el.occText.textContent = `${vehicles} mobil`;
+    el.occFill.style.width = "0";
+    return;
+  }
+  const ratio = Math.min(vehicles / capacity, 1);
+  el.mFree.textContent = String(Math.max(capacity - vehicles, 0));
+  el.occText.textContent = `${vehicles} dari ${capacity} slot terisi`;
+  el.occFill.style.width = `${(ratio * 100).toFixed(0)}%`;
+  el.occFill.classList.toggle("is-warn", ratio >= 0.8 && ratio < 1);
+  el.occFill.classList.toggle("is-full", ratio >= 1);
+}
+
+function emptyMessage(text) {
+  const div = document.createElement("div");
+  div.className = "list-empty";
+  div.textContent = text;
+  return div;
+}
+
+function clearDetections(message = "Hasil deteksi akan muncul di sini.") {
+  el.mDetections.textContent = "-";
+  el.mFree.textContent = "-";
+  el.mInference.textContent = "-";
+  el.mFps.textContent = "-";
+  el.occText.textContent = "-";
+  el.occFill.style.width = "0";
+  el.occFill.classList.remove("is-warn", "is-full");
+  el.badge.textContent = "0";
+  el.list.replaceChildren(emptyMessage(message));
+  state.fps = 0;
+  state.lastFrameAt = 0;
 }
 
 function updateDetections(results, frameTime = null) {
   const boxes = Array.isArray(results?.boxes) ? results.boxes : [];
-  const classification = results?.probs;
-  const count = boxes.length || (classification?.name ? 1 : 0);
+  const vehicles = boxes.filter(isVehicle).length;
 
-  elements.detectionCount.textContent = String(count);
-  elements.detectionBadge.textContent = String(count);
+  el.mDetections.textContent = String(vehicles);
+  el.badge.textContent = String(boxes.length);
+  renderOccupancy(vehicles);
 
   const inference = results?.speed?.inference;
-  elements.inferenceTime.textContent = Number.isFinite(inference) ? inference.toFixed(1) : "—";
+  el.mInference.textContent = Number.isFinite(inference) ? inference.toFixed(1) : "-";
 
-  if (frameTime !== null && state.lastFrameAt > 0) {
-    const elapsed = frameTime - state.lastFrameAt;
-    if (elapsed > 0) elements.fpsValue.textContent = (1000 / elapsed).toFixed(1);
-  }
-  if (frameTime !== null) state.lastFrameAt = frameTime;
-
-  elements.detectionList.replaceChildren();
-
-  if (boxes.length) {
-    const sortedBoxes = [...boxes].sort((a, b) => (b.conf ?? 0) - (a.conf ?? 0));
-    for (const box of sortedBoxes) {
-      const row = document.createElement("div");
-      row.className = "detection-item";
-
-      const swatch = document.createElement("span");
-      swatch.className = "detection-swatch";
-      if (typeof box.color === "string") swatch.style.setProperty("--swatch", box.color);
-
-      const info = document.createElement("div");
-      info.className = "detection-info";
-      const name = document.createElement("span");
-      name.className = "detection-name";
-      name.textContent = box.name || `Class ${box.cls ?? "?"}`;
-      const meta = document.createElement("span");
-      meta.className = "detection-meta";
-      meta.textContent = `CLASS ${box.cls ?? "—"}${box.id !== undefined ? ` · TRACK ${box.id}` : ""}`;
-      info.append(name, meta);
-
-      const score = document.createElement("span");
-      score.className = "detection-score";
-      score.textContent = Number.isFinite(box.conf) ? `${(box.conf * 100).toFixed(1)}%` : "—";
-      row.append(swatch, info, score);
-      elements.detectionList.append(row);
+  if (frameTime !== null) {
+    if (state.lastFrameAt > 0 && frameTime > state.lastFrameAt) {
+      const instant = 1000 / (frameTime - state.lastFrameAt);
+      state.fps = state.fps ? state.fps * 0.8 + instant * 0.2 : instant; // rata-rata halus
+      el.mFps.textContent = state.fps.toFixed(1);
     }
+    state.lastFrameAt = frameTime;
+  }
+
+  if (!boxes.length) {
+    el.list.replaceChildren(emptyMessage("Tidak ada objek di atas batas keyakinan saat ini."));
     return;
   }
 
-  if (classification?.name) {
+  const rows = [...boxes].sort((a, b) => (b.conf ?? 0) - (a.conf ?? 0)).map((box) => {
     const row = document.createElement("div");
     row.className = "detection-item";
+    row.setAttribute("role", "listitem");
+
     const swatch = document.createElement("span");
     swatch.className = "detection-swatch";
+    swatch.style.setProperty("--swatch", colorFor(box));
+
     const info = document.createElement("div");
     info.className = "detection-info";
     const name = document.createElement("span");
     name.className = "detection-name";
-    name.textContent = classification.name;
+    name.textContent = box.name || `Kelas ${box.cls ?? "?"}`;
     const meta = document.createElement("span");
     meta.className = "detection-meta";
-    meta.textContent = `TOP CLASS ${classification.top1 ?? "—"}`;
+    meta.textContent = `kelas ${box.cls ?? "-"}${box.id !== undefined ? ` · id ${box.id}` : ""}`;
     info.append(name, meta);
+
     const score = document.createElement("span");
     score.className = "detection-score";
-    score.textContent = Number.isFinite(classification.top1conf) ? `${(classification.top1conf * 100).toFixed(1)}%` : "—";
+    score.textContent = Number.isFinite(box.conf) ? `${(box.conf * 100).toFixed(1)}%` : "-";
+
     row.append(swatch, info, score);
-    elements.detectionList.append(row);
-    return;
-  }
-
-  const empty = document.createElement("div");
-  empty.className = "list-empty";
-  empty.textContent = "No predictions above the current confidence threshold.";
-  elements.detectionList.append(empty);
+    return row;
+  });
+  el.list.replaceChildren(...rows);
 }
 
-function currentPredictionOptions() {
-  return { conf: Number(elements.confidence.value) };
-}
+/* ---------- Model ---------- */
 
 async function loadModel() {
-  if (state.isLoading) return;
-
-  state.isLoading = true;
-  elements.loadModel.disabled = true;
-  elements.loadModel.textContent = "Loading model…";
-  setStatus("Loading model and initializing browser runtime…", "loading");
-  elements.modelState.textContent = "LOADING MODEL";
+  if (state.loading) return;
+  state.loading = true;
+  el.loadModel.disabled = true;
+  el.loadModel.textContent = "Memuat model...";
+  el.modelBadge.textContent = "Memuat model";
+  setStatus("Memuat model dan menyiapkan mesin deteksi...", "loading");
 
   try {
-    const selectedFile = elements.modelFile.files?.[0];
-    const typedPath = elements.modelPath.value.trim() || CONFIG.defaultModelPath;
-    const modelSource = selectedFile || new URL(typedPath.replace(/^\.\//, ""), import.meta.url).href;
+    const file = el.modelFile.files?.[0];
+    const typed = el.modelPath.value.trim() || CONFIG.defaultModelPath;
+    const source = file || new URL(typed.replace(/^\.\//, ""), document.baseURI).href;
 
-    // Automatic device selection prefers WebGPU when available and falls back to CPU/WASM.
-    const loadedModel = await YOLO.load(modelSource, { device: "auto" });
-    state.model = loadedModel;
+    // device "auto": pakai WebGPU bila ada, kalau tidak jatuh ke WASM/CPU.
+    const model = await YOLO.load(source, { device: "auto" });
+    state.model = model;
 
-    const actualDevice = loadedModel.device || "auto";
-    elements.modelState.textContent = "MODEL READY";
-    elements.deviceState.textContent = `DEVICE ${String(actualDevice).toUpperCase()}`;
-    elements.startCamera.disabled = false;
-    elements.chooseImage.disabled = false;
-    elements.loadModel.innerHTML = "<svg viewBox=\"0 0 20 20\" fill=\"none\" aria-hidden=\"true\"><path d=\"m4 10 4 4 8-8\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg> Reload model";
-    setStatus("Model ready. Start a camera session or test an image.", "ready");
-    elements.previewHint.textContent = "Model loaded. Choose a camera or an image to begin.";
+    el.modelBadge.textContent = "Model siap";
+    el.deviceBadge.textContent = `Perangkat: ${String(model.device || "auto")}`;
+    el.startCamera.disabled = !!state.stream;
+    el.chooseImage.disabled = false;
+    el.loadModel.textContent = "Muat ulang model";
+    el.hint.textContent = "Model siap. Nyalakan kamera atau unggah foto.";
+    setStatus("Model siap. Nyalakan kamera atau uji dengan foto.", "ready");
   } catch (error) {
-    console.error("YOLO26 model load failed:", error);
-    elements.modelState.textContent = "MODEL ERROR";
-    setStatus(error?.message ? `Model load failed: ${error.message}` : "Model load failed. Check the model file and try again.", "error");
+    console.error("Gagal memuat model:", error);
+    el.modelBadge.textContent = "Model gagal dimuat";
+    el.loadModel.textContent = "Coba muat lagi";
+    setStatus(`Model gagal dimuat. Periksa lokasi dan format file .onnx. ${error?.message || ""}`.trim(), "error");
   } finally {
-    state.isLoading = false;
-    elements.loadModel.disabled = false;
-    if (elements.loadModel.textContent === "Loading model…") elements.loadModel.textContent = "Load model";
+    state.loading = false;
+    el.loadModel.disabled = false;
   }
 }
 
+/* ---------- Kamera ---------- */
+
+function cameraErrorMessage(error) {
+  switch (error?.name) {
+    case "NotAllowedError": return "Izin kamera ditolak. Izinkan akses kamera di browser, atau unggah foto.";
+    case "NotFoundError": return "Kamera tidak ditemukan di perangkat ini. Coba unggah foto.";
+    case "NotReadableError": return "Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu lalu coba lagi.";
+    case "OverconstrainedError": return "Kamera yang dipilih tidak tersedia. Pilih kamera lain.";
+    case "SecurityError": return "Kamera diblokir. Buka halaman lewat HTTPS atau localhost.";
+    default: return `Kamera tidak bisa dinyalakan: ${error?.message || "kesalahan tidak diketahui"}`;
+  }
+}
+
+// Membersihkan seluruh sumber daya kamera: loop frame, track, dan elemen video.
 function stopCamera({ keepPreview = false } = {}) {
   state.running = false;
-  if (state.frameRequest) cancelAnimationFrame(state.frameRequest);
-  state.frameRequest = 0;
+  state.session += 1; // membatalkan loop atau permintaan kamera yang masih berjalan
+  if (state.frame) cancelAnimationFrame(state.frame);
+  state.frame = 0;
 
   if (state.stream) {
-    for (const track of state.stream.getTracks()) track.stop();
+    for (const track of state.stream.getTracks()) {
+      track.onended = null;
+      track.stop();
+    }
     state.stream = null;
   }
-  elements.video.pause();
-  elements.video.srcObject = null;
-  elements.stopCamera.disabled = true;
-  elements.startCamera.disabled = !state.model;
+  el.video.pause();
+  el.video.srcObject = null;
+  el.stopCamera.disabled = true;
+  el.startCamera.disabled = !state.model;
 
-  if (!keepPreview && state.activeSource === "camera") {
+  if (!keepPreview && state.source === "camera") {
     showSource(null);
-    setPreviewMode("STANDBY");
+    setLive("Siaga");
   }
 }
 
 async function startCamera() {
-  if (!state.model) {
-    setStatus("Load a model before starting the camera.", "error");
-    return;
-  }
+  if (!state.model) return setStatus("Muat model dulu sebelum menyalakan kamera.", "error");
   if (!navigator.mediaDevices?.getUserMedia) {
-    setStatus("Camera access is unavailable. Use HTTPS or localhost, or test an image instead.", "error");
-    return;
+    return setStatus("Kamera tidak tersedia. Buka lewat HTTPS atau localhost, atau unggah foto.", "error");
   }
 
   stopCamera({ keepPreview: true });
-  if (state.imageUrl) {
-    URL.revokeObjectURL(state.imageUrl);
-    state.imageUrl = null;
-  }
+  releaseImage();
+  const session = state.session;
 
   try {
-    setStatus("Requesting camera permission…", "loading");
-    const facingMode = elements.cameraFacing.value;
-    state.stream = await navigator.mediaDevices.getUserMedia({
+    setStatus("Meminta izin kamera...", "loading");
+    el.startCamera.disabled = true;
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: {
-        facingMode: { ideal: facingMode },
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
-      },
+      video: { facingMode: { ideal: el.cameraSelect.value }, width: { ideal: 1280 }, height: { ideal: 720 } },
     });
 
-    elements.video.srcObject = state.stream;
-    await elements.video.play();
-    setStageAspect(elements.video.videoWidth, elements.video.videoHeight);
+    // Pengguna sempat menghentikan atau mengganti sumber selagi menunggu izin.
+    if (session !== state.session) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+
+    state.stream = stream;
+    stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+      if (state.stream !== stream) return;
+      stopCamera();
+      setStatus("Kamera terputus. Sambungkan lagi lalu tekan Mulai kamera.", "error");
+    });
+
+    el.video.srcObject = stream;
+    await el.video.play();
+    if (session !== state.session) return;
+
+    setStageAspect(el.video.videoWidth, el.video.videoHeight);
     showSource("camera");
     state.running = true;
-    state.lastFrameAt = 0;
-    elements.stopCamera.disabled = false;
-    elements.startCamera.disabled = true;
-    elements.previewHint.textContent = "Live frames are processed locally in this browser.";
-    setPreviewMode("LIVE CAMERA", true);
-    setStatus("Camera active. Running inference…", "running");
-    clearDetections("Waiting for the first prediction…");
-    runCameraLoop();
+    el.stopCamera.disabled = false;
+    el.hint.textContent = "Frame diproses di browser ini, tidak dikirim ke server.";
+    setLive("Langsung", true);
+    setStatus("Kamera aktif. Mendeteksi mobil...", "running");
+    clearDetections("Menunggu hasil deteksi pertama...");
+    cameraLoop(session);
   } catch (error) {
-    console.error("Camera initialization failed:", error);
+    console.error("Kamera gagal dinyalakan:", error);
     stopCamera({ keepPreview: true });
-    setStatus(error?.name === "NotAllowedError"
-      ? "Camera permission was denied. Allow camera access or test an image."
-      : `Could not start the camera: ${error?.message || "unknown error"}`, "error");
-    setPreviewMode("CAMERA ERROR");
+    setLive("Kamera error");
+    setStatus(cameraErrorMessage(error), "error");
   }
 }
 
-async function runCameraLoop() {
-  if (!state.running || !state.model) return;
+async function cameraLoop(session) {
+  if (!state.running || session !== state.session || !state.model) return;
 
   try {
-    const results = await state.model.predict(elements.video, currentPredictionOptions());
-    await annotate(elements.canvas, elements.video, results, CONFIG.annotation);
-    updateDetections(results, performance.now());
+    if (el.video.readyState >= 2) {
+      const results = await state.model.predict(el.video, { conf: Number(el.threshold.value) });
+      if (!state.running || session !== state.session) return; // dihentikan saat inferensi
+      await annotate(el.canvas, el.video, results, CONFIG.annotation);
+      updateDetections(results, performance.now());
+    }
   } catch (error) {
-    console.error("Frame inference failed:", error);
+    console.error("Inferensi frame gagal:", error);
     stopCamera();
-    setStatus(`Inference stopped: ${error?.message || "unknown error"}`, "error");
+    setStatus(`Deteksi berhenti: ${error?.message || "kesalahan tidak diketahui"}`, "error");
     return;
   }
 
-  if (state.running) state.frameRequest = requestAnimationFrame(runCameraLoop);
+  if (state.running && session === state.session) state.frame = requestAnimationFrame(() => cameraLoop(session));
 }
 
-function clearPreview() {
-  stopCamera({ keepPreview: true });
-  if (state.imageUrl) {
-    URL.revokeObjectURL(state.imageUrl);
-    state.imageUrl = null;
-  }
-  elements.image.removeAttribute("src");
-  showSource(null);
-  setPreviewMode("STANDBY");
-  elements.previewHint.textContent = state.model
-    ? "Model loaded. Choose a camera or an image to begin."
-    : "Your media stays in this browser session.";
-  clearDetections();
-  setStatus(state.model ? "Model ready. Waiting for input." : "Waiting for model initialization", state.model ? "ready" : "idle");
-}
+/* ---------- Foto ---------- */
 
-async function analyzeImage(file) {
-  if (!file || !state.model) return;
-  if (!file.type.startsWith("image/")) {
-    setStatus("Please select a supported image file.", "error");
-    return;
-  }
-
-  stopCamera({ keepPreview: true });
+function releaseImage() {
   if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
-  state.imageUrl = URL.createObjectURL(file);
-  clearDetections("Analyzing image…");
-  setStatus("Loading image…", "loading");
-  setPreviewMode("IMAGE TEST");
-  elements.previewHint.textContent = `Local image: ${file.name}`;
+  state.imageUrl = null;
+}
+
+function analyzeImage(file) {
+  if (!file || !state.model) return;
+  if (!file.type.startsWith("image/")) return setStatus("File harus berupa gambar (JPG, PNG, atau WebP).", "error");
+
+  stopCamera({ keepPreview: true });
+  releaseImage();
+  const url = URL.createObjectURL(file);
+  state.imageUrl = url;
+  const session = ++state.session;
+
+  clearDetections("Menganalisis foto...");
+  setStatus("Memuat foto...", "loading");
+  setLive("Uji foto");
+  el.hint.textContent = `Foto lokal: ${file.name}`;
 
   const image = new Image();
   image.decoding = "async";
   image.onload = async () => {
+    if (session !== state.session) return;
     try {
-      elements.image.src = state.imageUrl;
+      el.image.src = url;
       setStageAspect(image.naturalWidth, image.naturalHeight);
       showSource("image");
-      const results = await state.model.predict(image, currentPredictionOptions());
-      await annotate(elements.canvas, image, results, CONFIG.annotation);
+      const results = await state.model.predict(image, { conf: Number(el.threshold.value) });
+      if (session !== state.session) return;
+      await annotate(el.canvas, image, results, CONFIG.annotation);
       updateDetections(results);
-      setStatus("Image analysis complete.", "ready");
+      setStatus("Analisis foto selesai.", "ready");
     } catch (error) {
-      console.error("Image inference failed:", error);
-      setStatus(`Image inference failed: ${error?.message || "unknown error"}`, "error");
-      clearDetections("Image inference failed.");
+      console.error("Analisis foto gagal:", error);
+      setStatus(`Analisis foto gagal: ${error?.message || "kesalahan tidak diketahui"}`, "error");
+      clearDetections("Analisis foto gagal.");
     }
   };
-  image.onerror = () => {
-    setStatus("The selected image could not be decoded by this browser.", "error");
-  };
-  image.src = state.imageUrl;
+  image.onerror = () => setStatus("Foto tidak bisa dibaca browser. Coba file lain.", "error");
+  image.src = url;
 }
 
-// UI events
+function clearPreview() {
+  stopCamera({ keepPreview: true });
+  releaseImage();
+  el.image.removeAttribute("src");
+  showSource(null);
+  setLive("Siaga");
+  el.hint.textContent = state.model ? "Model siap. Nyalakan kamera atau unggah foto." : "Gambar diproses di browser ini saja.";
+  clearDetections();
+  setStatus(state.model ? "Model siap. Menunggu masukan." : "Model belum dimuat. Muat model untuk mulai.", state.model ? "ready" : "idle");
+}
 
-elements.loadModel.addEventListener("click", loadModel);
-elements.startCamera.addEventListener("click", startCamera);
-elements.stopCamera.addEventListener("click", () => {
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await el.stage.requestFullscreen();
+  } catch (error) {
+    setStatus("Layar penuh tidak didukung di browser ini.", "error");
+  }
+}
+
+/* ---------- Event ---------- */
+
+el.loadModel.addEventListener("click", loadModel);
+el.startCamera.addEventListener("click", startCamera);
+el.stopCamera.addEventListener("click", () => {
   stopCamera();
-  setStatus("Camera stopped. Model remains loaded.", "ready");
-  elements.previewHint.textContent = "Camera is off. Your model is ready for another input.";
+  setStatus("Kamera dihentikan. Model tetap siap.", "ready");
+  el.hint.textContent = "Kamera mati. Model siap untuk masukan berikutnya.";
 });
-elements.clearPreview.addEventListener("click", clearPreview);
-elements.chooseImage.addEventListener("click", () => elements.imageFile.click());
-elements.imageFile.addEventListener("change", (event) => {
-  const file = event.target.files?.[0];
+el.clearPreview.addEventListener("click", clearPreview);
+el.chooseImage.addEventListener("click", () => el.imageFile.click());
+el.imageFile.addEventListener("change", (e) => {
+  const file = e.target.files?.[0];
   if (file) analyzeImage(file);
-  event.target.value = "";
+  e.target.value = "";
 });
-elements.modelFile.addEventListener("change", (event) => {
-  const file = event.target.files?.[0];
-  elements.modelFileLabel.textContent = file ? file.name : "Choose an ONNX file";
+el.modelFile.addEventListener("change", (e) => {
+  el.modelFileName.textContent = e.target.files?.[0]?.name || "Pilih file .onnx";
 });
-elements.confidence.addEventListener("input", () => {
-  elements.confidenceValue.value = Number(elements.confidence.value).toFixed(2);
-  elements.confidenceValue.textContent = Number(elements.confidence.value).toFixed(2);
+el.threshold.addEventListener("input", () => {
+  el.thresholdValue.value = el.thresholdValue.textContent = Number(el.threshold.value).toFixed(2);
 });
-elements.cameraFacing.addEventListener("change", () => {
-  if (state.running) startCamera();
+el.capacity.addEventListener("input", () => {
+  if (el.mDetections.textContent !== "-") renderOccupancy(Number(el.mDetections.textContent) || 0);
 });
+el.cameraSelect.addEventListener("change", () => { if (state.running) startCamera(); });
+el.fullscreen.addEventListener("click", toggleFullscreen);
 
-// Initialize the confidence readout and neutral empty state.
-elements.confidence.value = String(CONFIG.defaultConfidence);
-elements.confidenceValue.value = CONFIG.defaultConfidence.toFixed(2);
-elements.confidenceValue.textContent = CONFIG.defaultConfidence.toFixed(2);
+// Matikan kamera saat tab disembunyikan atau halaman ditutup agar lampu kamera tidak menyala terus.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && state.running) {
+    stopCamera();
+    setStatus("Kamera dihentikan karena tab disembunyikan. Tekan Mulai kamera untuk lanjut.", "ready");
+  }
+});
+window.addEventListener("pagehide", () => { stopCamera(); releaseImage(); });
+
+/* ---------- Awal ---------- */
+
+el.threshold.value = String(CONFIG.defaultConfidence);
+el.thresholdValue.value = el.thresholdValue.textContent = CONFIG.defaultConfidence.toFixed(2);
 clearDetections();
