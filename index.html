@@ -3,236 +3,152 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ParkVision AI — Smart Car Parking Detection</title>
-  <link rel="preconnect" href="https://googleapis.com" />
-  <link rel="preconnect" href="https://gstatic.com" crossorigin />
-  <link href="https://googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css">
+  <title>ParkVision AI — Deteksi Mobil Parkir</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <!-- Hapus import map ini jika memakai bundler (Vite, dll.) -->
+  <script type="importmap">{ "imports": { "@ultralytics/yolo": "https://esm.sh/@ultralytics/yolo" } }</script>
 </head>
 <body>
   <div class="app-shell">
-    <!-- TOPBAR -->
     <header class="topbar">
       <a href="#" class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="18" height="18" rx="4" />
-            <path d="M9 17V7h4a3 3 0 0 1 0 6H9" />
-          </svg>
-        </div>
-        <div class="brand-copy">
-          <strong>PARK<span>VISION</span> AI</strong>
-          <small>SMART PARKING & VEHICLE DETECTION</small>
-        </div>
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span>ParkVision AI</span>
       </a>
-
-      <div class="topbar-right">
-        <div class="runtime-chip">
-          <span class="pulse-dot"></span>
-          <span>EDGE VISION RUNTIME</span>
-        </div>
-        <a href="https://ultralytics.com" target="_blank" rel="noopener noreferrer" class="text-link">
-          Model Docs <span>↗</span>
-        </a>
-      </div>
+      <span class="runtime-chip"><i class="pulse-dot"></i> Berjalan di browser, tanpa server</span>
     </header>
 
-    <!-- HERO / INTRO -->
-    <section class="intro-row">
-      <div>
-        <p class="eyebrow">SMART MOBILITY / PARKING MONITOR</p>
-        <h1>Monitor <span>Car Parking</span> in Real-Time.</h1>
-        <p class="intro-copy">
-          Sistem pemantauan lahan parkir cerdas berbasis visi komputer langsung di browser. Deteksi kendaraan terparkir, slot kosong, dan kepadatan area tanpa server eksternal.
-        </p>
-      </div>
-
-      <div class="intro-meta">
-        <span class="meta-label">DETECTION ENGINE</span>
-        <strong>YOLOv8 / YOLO26 Parking</strong>
-        <span class="meta-sub">ONNX · WebGPU / WASM</span>
-      </div>
+    <section class="intro">
+      <h1>Pantau lahan parkir secara langsung</h1>
+      <p>Hitung mobil yang terparkir dan lihat berapa slot yang masih kosong. Video dan foto diproses di perangkat Anda dan tidak diunggah ke mana pun.</p>
     </section>
 
-    <!-- SYSTEM STATUS -->
     <section class="status-strip" aria-live="polite">
-      <div class="status-main">
-        <span id="status-indicator" class="status-indicator"></span>
-        <div>
-          <span class="status-caption">PARKING SYSTEM STATUS</span>
-          <strong id="status-text">Menunggu inisialisasi model deteksi parkir...</strong>
-        </div>
-      </div>
-      <div class="status-right">
-        <span id="model-badge" class="status-pill">MODEL BELUM DIMUAT</span>
-        <span id="device-badge" class="status-pill subtle">DEVICE —</span>
-      </div>
+      <span id="status-indicator" class="status-indicator"></span>
+      <strong id="status-text">Model belum dimuat. Muat model untuk mulai.</strong>
+      <span class="pills">
+        <span id="model-badge" class="pill">Model belum dimuat</span>
+        <span id="device-badge" class="pill muted">Perangkat: -</span>
+      </span>
     </section>
 
-    <!-- MAIN WORKSPACE -->
     <main class="workspace-grid">
-      <!-- LEFT COLUMN: CAMERA / CCTV FEED -->
       <div class="main-column">
         <section class="panel viewer-panel">
-          <div class="panel-heading viewer-heading">
-            <div>
-              <p class="eyebrow">01 / LIVE PARKING FEED</p>
-              <h2>Kamera Area Parkir</h2>
-            </div>
+          <div class="panel-heading">
+            <h2>Kamera area parkir</h2>
             <div class="viewer-tools">
-              <div id="live-tag" class="live-tag">
-                <span></span>
-                <b id="live-tag-text">STANDBY</b>
-              </div>
-              <button id="fullscreen-btn" type="button" class="icon-button" title="Layar Penuh">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
-                </svg>
+              <span id="live-tag" class="live-tag"><i></i><b id="live-tag-text">Siaga</b></span>
+              <button id="fullscreen-btn" type="button" class="icon-button" title="Layar penuh" aria-label="Layar penuh">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
               </button>
             </div>
           </div>
 
           <div id="preview-stage" class="preview-stage">
-            <span class="preview-corner top-left"></span>
-            <span class="preview-corner top-right"></span>
-            <span class="preview-corner bottom-left"></span>
-            <span class="preview-corner bottom-right"></span>
-
             <video id="webcam" autoplay playsinline muted></video>
             <img id="image-preview" alt="Pratinjau area parkir" />
             <canvas id="overlay"></canvas>
-
             <div id="empty-state" class="empty-state">
-              <div class="empty-icon">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2" />
-                  <circle cx="7" cy="17" r="2" />
-                  <path d="M9 17h6" />
-                  <circle cx="17" cy="17" r="2" />
-                </svg>
-              </div>
-              <strong>Kamera CCTV Siap Dipantau</strong>
-              <span>Muat model deteksi parkir terlebih dahulu, lalu aktifkan kamera atau unggah foto area parkir.</span>
+              <strong>Belum ada gambar</strong>
+              <span>Muat model, lalu nyalakan kamera atau unggah foto area parkir.</span>
             </div>
+          </div>
+
+          <div class="occupancy" aria-label="Okupansi parkir">
+            <div class="occupancy-head">
+              <span>Okupansi</span>
+              <b id="occupancy-text" class="mono">-</b>
+            </div>
+            <div class="occupancy-bar"><span id="occupancy-fill"></span></div>
           </div>
 
           <div class="preview-footer">
-            <div class="preview-hint">
-              <span class="hint-dot"></span>
-              <span>Feed video diproses secara lokal untuk menjaga privasi kendaraan.</span>
-            </div>
+            <p id="preview-hint-text" class="preview-hint">Gambar diproses di browser ini saja.</p>
             <div class="preview-actions">
-              <button id="stop-camera" type="button" class="button button-secondary" disabled>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <rect x="6" y="6" width="12" height="12" rx="2" />
-                </svg>
-                Hentikan
-              </button>
-              <button id="start-camera" type="button" class="button button-primary" disabled>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polygon points="5 3 19 12 5 21 5 3" />
-                </svg>
-                Mulai Kamera
-              </button>
+              <button id="choose-image" type="button" class="button button-secondary" disabled>Unggah foto</button>
+              <button id="clear-preview" type="button" class="button button-secondary">Bersihkan</button>
+              <button id="stop-camera" type="button" class="button button-secondary" disabled>Hentikan</button>
+              <button id="start-camera" type="button" class="button button-primary" disabled>Mulai kamera</button>
             </div>
+            <input id="image-file" type="file" accept="image/*" hidden />
           </div>
         </section>
 
-        <!-- METRICS -->
         <section class="metrics-grid">
-          <div class="metric-card">
-            <span class="metric-label">KENDARAAN / SLOT</span>
-            <strong id="metric-detections">—</strong>
-            <span class="metric-foot">Objek terdeteksi di area</span>
-          </div>
-          <div class="metric-card">
-            <span class="metric-label">WAKTU PROSES</span>
-            <strong id="metric-inference">— <small>ms</small></strong>
-            <span class="metric-foot">Kecepatan analisis frame</span>
-          </div>
-          <div class="metric-card">
-            <span class="metric-label">FRAME RATE</span>
-            <strong id="metric-fps">— <small>FPS</small></strong>
-            <span class="metric-foot">Performa pemantauan live</span>
-          </div>
+          <div class="metric-card"><span class="metric-label">Mobil terparkir</span><strong id="metric-detections" class="mono">-</strong></div>
+          <div class="metric-card"><span class="metric-label">Slot kosong</span><strong id="metric-free" class="mono">-</strong></div>
+          <div class="metric-card"><span class="metric-label">Waktu proses</span><strong class="mono"><span id="metric-inference">-</span><small>ms</small></strong></div>
+          <div class="metric-card"><span class="metric-label">Frame rate</span><strong class="mono"><span id="metric-fps">-</span><small>fps</small></strong></div>
         </section>
       </div>
 
-      <!-- RIGHT COLUMN: SETTINGS & PARKING LOG -->
       <aside class="side-column">
         <section class="panel control-panel">
-          <div class="panel-heading">
-            <div>
-              <p class="eyebrow">02 / KONFIGURASI MODEL</p>
-              <h2>Model Deteksi Parkir</h2>
-            </div>
-            <span class="step-number">01</span>
-          </div>
+          <h2>Model deteksi</h2>
 
           <div class="field-group">
-            <label for="model-path">Path model default</label>
+            <label for="model-path">Lokasi model</label>
             <div class="path-field">
               <span class="path-prefix">./</span>
               <input id="model-path" type="text" value="models/parking_yolo.onnx" />
             </div>
-            <p class="field-note">
-              Simpan file ONNX di folder <code>models/</code> atau pilih file model dari perangkat Anda.
-            </p>
+            <p class="field-note">Simpan file ONNX di folder <code>models/</code>, atau pilih dari perangkat Anda.</p>
           </div>
 
           <div class="field-group">
-            <label for="model-file">
-              Unggah model kustom <span class="optional-label">OPSIONAL</span>
-            </label>
+            <label for="model-file">Model kustom (opsional)</label>
             <label class="file-drop" for="model-file">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="17 8 12 3 7 8" />
-                <line x1="12" y1="3" x2="12" y2="15" />
-              </svg>
-              <span>
-                <strong id="model-file-name">Pilih file model ONNX</strong>
-                <small>Format lokal · .onnx</small>
-              </span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span><strong id="model-file-name">Pilih file .onnx</strong><small>Dibaca dari perangkat ini</small></span>
               <input id="model-file" type="file" accept=".onnx" />
             </label>
           </div>
 
-          <button id="load-model" type="button" class="button button-primary button-full">
-            Muat Model Parkir
-          </button>
+          <button id="load-model" type="button" class="button button-primary button-full">Muat model</button>
 
           <div class="divider"></div>
+          <h2>Pengaturan deteksi</h2>
 
-          <div class="panel-heading compact-heading">
-            <div>
-              <p class="eyebrow">03 / PENGATURAN SENSOR</p>
-              <h2>Akurasi & Kamera</h2>
-            </div>
-            <span class="step-number">02</span>
-          </div>
-
-          <div class="field-group threshold-group">
+          <div class="field-group">
             <div class="range-label">
-              <label for="threshold">Batas keyakinan (Confidence)</label>
-              <output id="threshold-value" for="threshold">0.35</output>
+              <label for="threshold">Batas keyakinan</label>
+              <output id="threshold-value" for="threshold" class="mono">0.35</output>
             </div>
             <input id="threshold" class="range-input" type="range" min="0.05" max="0.95" step="0.05" value="0.35" />
-            <div class="range-ends">
-              <span>Sensitif (Banyak deteksi)</span>
-              <span>Ketat (Akurasi tinggi)</span>
-            </div>
+            <div class="range-ends"><span>Lebih banyak deteksi</span><span>Lebih akurat</span></div>
           </div>
 
           <div class="field-group">
-            <label for="camera-select">Sumber kamera CCTV</label>
-            <select id="camera-select" class="select-field">
-              <option value="environment">Kamera Belakang (Area Parkir)</option>
-              <option value="user">Kamera Depan</option>
-            </select>
+            <label for="capacity">Kapasitas slot parkir</label>
+            <input id="capacity" class="text-field mono" type="number" min="1" max="999" value="20" inputmode="numeric" />
           </div>
 
-          <div class="divider"></div>
+          <div class="field-group">
+            <label for="camera-select">Kamera</label>
+            <select id="camera-select" class="text-field">
+              <option value="environment">Kamera belakang</option>
+              <option value="user">Kamera depan</option>
+            </select>
+          </div>
+        </section>
 
-          <div class="panel-heading compact-heading">
-            <div>
+        <section class="panel detections-panel">
+          <div class="panel-heading">
+            <h2>Hasil deteksi</h2>
+            <span id="detection-badge" class="count-badge mono">0</span>
+          </div>
+          <div id="detection-list" class="detection-list" role="list"></div>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="footer">Semua pemrosesan terjadi lokal. Kamera butuh HTTPS atau localhost.</footer>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
